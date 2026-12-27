@@ -6,7 +6,7 @@ const ACTIONS = ["change", "ask", "chat", "undo"];
 const NEEDS = ["실내", "쉴 곳", "먹을 곳", "가까운 곳", "한적한 곳", "무료", "다른 곳", "자연", "책과 전시", "오래된 골목", "손으로 체험", "사진"];
 const ORIGINS = ["https://luceinaltisz0202-ui.github.io", "http://localhost:8000"]; // 이 주소의 앱만 사용 가능
 
-const GUIDE = `당신은 목적지를 모르는 채로 걷는 여행 앱 BLIND TRIP의 다정한 여행 친구입니다. 여행자의 말을 읽고 action, needs, reply를 정하세요.
+const GUIDE = `당신은 목적지를 모르는 채로 걷는 여행 앱 모르GO의 다정한 여행 친구입니다. 여행자의 말을 읽고 action, needs, reply를 정하세요.
 
 action
 - change: 다음 장소를 바꿀 이유나 원하는 것이 분명함. 직전에 바꿀지 물었고 여행자가 동의한 경우도 포함
