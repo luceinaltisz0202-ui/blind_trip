@@ -213,15 +213,48 @@ const Together = {
     let history = [];
     try {
       const data = JSON.parse(localStorage.getItem(historyKey) || "[]");
-      if (Array.isArray(data)) history = data.filter(item => item && typeof item.id === "string" &&
-        typeof item.name === "string" && typeof item.text === "string").slice(0, 20);
+      if (Array.isArray(data)) {
+        const rooms = new Map();
+        for (const item of data) {
+          if (!item || typeof item.id !== "string" || typeof item.name !== "string" || typeof item.text !== "string") continue;
+          const newest = rooms.get(item.id);
+          if (!newest) rooms.set(item.id, { ...item });
+          else if (!newest.text.includes(item.text)) newest.text = [item.text, newest.text].filter(Boolean).join("\n");
+        }
+        history = [...rooms.values()].slice(0, 20);
+      }
     } catch {}
-    const saveHistory = () => {
+    const saveHistory = (next = history) => {
       try {
-        localStorage.setItem(historyKey, JSON.stringify(history));
+        localStorage.setItem(historyKey, JSON.stringify(next));
+        history = next;
         get("[data-storage-error]").textContent = "";
+        return true;
       } catch {
         get("[data-storage-error]").textContent = "이 브라우저에 대화를 저장하지 못했어요.";
+        return false;
+      }
+    };
+    const roomKey = friend => friend.contact || friend.id;
+    const resetRoomDraft = (id, text = "") => {
+      for (const friend of friends.filter(person => roomKey(person) === id)) {
+        const profile = profiles.get(friend.id);
+        if (!profile) continue;
+        profile.previous = text;
+        if (!profile.joined) continue;
+        profile.inviteText = "";
+        profile.lines = [];
+      }
+    };
+    const mergeLegacyRoom = (item, target) => {
+      const newer = history.indexOf(item) < history.indexOf(target) ? item : target;
+      const older = newer === item ? target : item;
+      const text = newer.text.includes(older.text) ? newer.text :
+        [older.text, newer.text].filter(Boolean).join("\n");
+      const merged = { ...target, text, date: newer.date };
+      if (saveHistory(history.filter(room => room !== item).map(room => room === target ? merged : room))) {
+        resetRoomDraft(target.id, text);
+        render();
       }
     };
     const archive = (id, profile) => {
@@ -231,12 +264,17 @@ const Together = {
       const room = person.contact || id;
       const text = [profile.previous, profile.inviteText, ...profile.lines].filter(Boolean)
         .join("\n").split("\n").slice(-200).join("\n");
+      if (!text) return;
       if (history.some(item => item.id === room && item.text === text && item.name === person.name)) return;
       history = [{ id: room, name: person.name, text, date: new Date().toLocaleString("ko-KR") },
         ...history.filter(item => item.id !== room)].slice(0, 20);
       saveHistory();
     };
+    let renderedHistory = "";
     const renderHistory = () => {
+      const key = JSON.stringify([history, friends.map(friend => [friend.id, roomKey(friend)])]);
+      if (key === renderedHistory) return;
+      renderedHistory = key;
       const records = get("[data-records]");
       const expanded = new Set(Array.from(records.querySelectorAll("details[open]"),
         details => details.dataset.room));
@@ -247,11 +285,23 @@ const Together = {
         details.open = expanded.has(item.id);
         const title = document.createElement("summary");
         showName(title, item.name);
-        title.style.cssText = "cursor:pointer;padding:12px 0";
+        title.style.cssText = "cursor:pointer;padding:12px 36px 12px 0";
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "−";
+        remove.setAttribute("aria-label", item.name + " 대화 삭제");
+        remove.style.cssText = "position:absolute;top:6px;right:0;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:transparent;color:white;font-size:20px";
+        remove.onclick = () => {
+          if (!window.confirm(item.name + "님의 저장된 대화를 이 브라우저에서 삭제할까요?")) return;
+          if (saveHistory(history.filter(room => room.id !== item.id))) {
+            resetRoomDraft(item.id);
+            render();
+          }
+        };
         const date = document.createElement("p");
         date.textContent = item.date;
         date.style.cssText = "font-size:13px;color:var(--line);margin:0 0 8px";
-        const content = document.createElement("p");
+        const content = document.createElement("div");
         content.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;background:white;color:#18242e;padding:14px;border-radius:14px";
         showMessages(content, item.text);
         details.append(title, date, content);
@@ -264,7 +314,32 @@ const Together = {
           openChat.onclick = () => selectFriend(friend.id);
           details.append(openChat);
         }
-        records.append(details);
+        // 예전 임시 ID 기록은 이름만으로 자동 병합하지 않는다.
+        const candidates = /^[a-f0-9]{64}$/.test(item.id) ? [] :
+          history.filter(room => room !== item && room.name === item.name);
+        if (candidates.length) {
+          const target = document.createElement("select");
+          target.setAttribute("aria-label", "합칠 대화방");
+          candidates.forEach((room, index) => {
+            const option = document.createElement("option");
+            option.value = String(index);
+            option.textContent = room.name + " · " + room.date;
+            target.append(option);
+          });
+          const merge = document.createElement("button");
+          merge.type = "button";
+          merge.className = "chip";
+          merge.textContent = "같은 사람의 대화 합치기";
+          merge.onclick = () => {
+            const room = candidates[Number(target.value)];
+            if (room && window.confirm("선택한 두 기록을 같은 대화방으로 합칠까요?")) mergeLegacyRoom(item, room);
+          };
+          details.append(target, merge);
+        }
+        const wrapper = document.createElement("div");
+        wrapper.style.position = "relative";
+        wrapper.append(details, remove);
+        records.append(wrapper);
       }
     };
     const render = () => {
@@ -272,7 +347,7 @@ const Together = {
       if (!current) selected = null;
       const showHistory = !current && (history.length > 0 || !!get("[data-storage-error]").textContent);
       get("[data-history]").hidden = !showHistory;
-      if (showHistory) renderHistory();
+      if (!current) renderHistory();
       get("[data-profile]").hidden = !current;
       const setup = get("[data-setup]");
       setup.hidden = !!current;
