@@ -14,7 +14,7 @@ const Together = {
     const url = this.tripUrl(trip);
     if (navigator.share) {
       try {
-        await navigator.share({ title: "BLIND TRIP", url: url.href });
+        await navigator.share({ title: "모르GO", url: url.href });
         return "여행 링크를 공유했어요.";
       } catch (error) {
         if (error.name === "AbortError") return "공유를 취소했어요.";
