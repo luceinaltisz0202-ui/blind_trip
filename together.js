@@ -324,7 +324,8 @@ const Together = {
   connect() {
     const app = document.getElementById("app");
     const insert = () => {
-      const target = app.querySelector('footer [data-do="depart"][data-value="gps"], .trip .place small, .trip .next h2');
+      const departure = app.querySelector('[data-do="depart"][data-value="gps"]');
+      const target = departure?.closest(".dock") || departure || app.querySelector(".trip .place small, .trip .next h2");
       if (!target || app.querySelector("[data-nearby]")) return;
       const button = document.createElement("button");
       button.type = "button";
