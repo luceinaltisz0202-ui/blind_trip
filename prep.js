@@ -107,7 +107,7 @@ const Prep = {
   // 이름을 가린 일정표. 1박 2일이면 숙소를 거쳐 둘째 날로 이어짐
   days(c, route) {
     const said = { city: "도시 도착", inn: "숙소 도착, " + innKind(c), morning: "숙소에서 출발", home: "출발지에 돌아옴" }, rows = schedule(c, route), nth = ["첫 번째 장소", "두 번째 장소", "세 번째 장소"];
-    const table = (day) => `<table><tbody>${rows.filter((r) => r.day === day).map((r) => `<tr><th scope="row">${said[r.what] || nth[r.what]}</th><td>${toTime(Math.round(r.at / 10) * 10)}쯤</td></tr>`).join("")}</tbody></table>`;
+    const table = (day) => `<table><tbody>${rows.filter((r) => r.day === day).map((r) => `<tr><th scope="row">${said[r.what] || nth[r.what]}</th><td>${toTime(Math.round(r.at / 10) * 10)}</td></tr>`).join("")}</tbody></table>`;
     return `<section class="bill"><h2>${isNight(c) ? "첫째 날" : "하루 일정"}, 어림값</h2>${table(1)}</section>${isNight(c) ? `<section class="bill"><h2>둘째 날</h2>${table(2)}</section>` : ""}`;
   },
   // 도시를 연 뒤에만 보임. 앱이 빈자리를 아는 것은 아니므로 직접 확인하고 표시하게 함
