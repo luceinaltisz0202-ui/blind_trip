@@ -190,6 +190,19 @@ const Together = {
       strong.textContent = name;
       element.replaceChildren(strong, detail);
     };
+    const showMessages = (element, text) => {
+      const rows = text.split("\n").map(line => {
+        const row = document.createElement("div");
+        const separator = line.indexOf(" · ");
+        if (separator > 0 && separator <= 16) {
+          showName(row, line.slice(0, separator), line.slice(separator));
+        } else {
+          row.textContent = line;
+        }
+        return row;
+      });
+      element.replaceChildren(...rows);
+    };
     const historyKey = "blind-trip-nearby-chats";
     const identityKey = "blind-trip-nearby-identity";
     let identity = crypto.randomUUID();
@@ -240,14 +253,14 @@ const Together = {
         date.style.cssText = "font-size:13px;color:var(--line);margin:0 0 8px";
         const content = document.createElement("p");
         content.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;background:white;color:#18242e;padding:14px;border-radius:14px";
-        content.textContent = item.text;
+        showMessages(content, item.text);
         details.append(title, date, content);
         const friend = friends.find(person => (person.contact || person.id) === item.id);
         if (friend) {
           const openChat = document.createElement("button");
           openChat.type = "button";
           openChat.className = "chip";
-          openChat.textContent = "대화 열기";
+          openChat.textContent = "이어서 대화하기";
           openChat.onclick = () => selectFriend(friend.id);
           details.append(openChat);
         }
@@ -277,8 +290,9 @@ const Together = {
           " · " + this.distanceLabel(current.meters, current.close));
         const chat = get("[data-chat]");
         const text = [profile.previous, ...profile.lines].filter(Boolean).join("\n");
-        if (chat.textContent !== text) {
-          chat.textContent = text;
+        if (chat.dataset.messages !== text) {
+          chat.dataset.messages = text;
+          showMessages(chat, text);
           chat.scrollTop = chat.scrollHeight;
         }
         get("[data-invitation]").hidden = !profile.incoming;
@@ -293,6 +307,7 @@ const Together = {
         return;
       }
       for (const friend of friends) {
+        if (history.some(item => item.id === (friend.contact || friend.id))) continue;
         const row = document.createElement("button");
         row.type = "button";
         row.className = "chip";
@@ -337,6 +352,7 @@ const Together = {
       profiles.clear();
       field.value = "";
       get("[data-chat]").textContent = "";
+      delete get("[data-chat]").dataset.messages;
       if (session) this.request({ action: "leave", session }, true).catch(() => {});
       session = null;
       busy = false;
