@@ -184,7 +184,19 @@ const Together = {
     let busy = false;
     let stopped = false;
     const profiles = new Map();
+    const showName = (element, name, detail = "") => {
+      const strong = document.createElement("strong");
+      strong.style.fontWeight = "700";
+      strong.textContent = name;
+      element.replaceChildren(strong, detail);
+    };
     const historyKey = "blind-trip-nearby-chats";
+    const identityKey = "blind-trip-nearby-identity";
+    let identity = crypto.randomUUID();
+    try {
+      identity = localStorage.getItem(identityKey) || identity;
+      localStorage.setItem(identityKey, identity);
+    } catch {}
     let history = [];
     try {
       const data = JSON.parse(localStorage.getItem(historyKey) || "[]");
@@ -203,31 +215,49 @@ const Together = {
       if (!profile.joined) return;
       const person = friends.find(friend => friend.id === id);
       if (!person) return;
-      const text = [profile.inviteText, ...profile.lines].filter(Boolean).join("\n");
-      if (history.some(item => item.id === id && item.text === text && item.name === person.name)) return;
-      history = [{ id, name: person.name, text, date: new Date().toLocaleString("ko-KR") },
-        ...history.filter(item => item.id !== id)].slice(0, 20);
+      const room = person.contact || id;
+      const text = [profile.previous, profile.inviteText, ...profile.lines].filter(Boolean)
+        .join("\n").split("\n").slice(-200).join("\n");
+      if (history.some(item => item.id === room && item.text === text && item.name === person.name)) return;
+      history = [{ id: room, name: person.name, text, date: new Date().toLocaleString("ko-KR") },
+        ...history.filter(item => item.id !== room)].slice(0, 20);
       saveHistory();
     };
     const renderHistory = () => {
       const records = get("[data-records]");
+      const expanded = new Set(Array.from(records.querySelectorAll("details[open]"),
+        details => details.dataset.room));
       records.replaceChildren();
       for (const item of history) {
         const details = document.createElement("details");
+        details.dataset.room = item.id;
+        details.open = expanded.has(item.id);
         const title = document.createElement("summary");
-        title.textContent = item.name + " · " + item.date;
+        showName(title, item.name);
         title.style.cssText = "cursor:pointer;padding:12px 0";
+        const date = document.createElement("p");
+        date.textContent = item.date;
+        date.style.cssText = "font-size:13px;color:var(--line);margin:0 0 8px";
         const content = document.createElement("p");
         content.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;background:white;color:#18242e;padding:14px;border-radius:14px";
         content.textContent = item.text;
-        details.append(title, content);
+        details.append(title, date, content);
+        const friend = friends.find(person => (person.contact || person.id) === item.id);
+        if (friend) {
+          const openChat = document.createElement("button");
+          openChat.type = "button";
+          openChat.className = "chip";
+          openChat.textContent = "대화 열기";
+          openChat.onclick = () => selectFriend(friend.id);
+          details.append(openChat);
+        }
         records.append(details);
       }
     };
     const render = () => {
       const current = friends.find(f => f.id === selected);
       if (!current) selected = null;
-      const showHistory = !this.approved && (history.length > 0 || !!get("[data-storage-error]").textContent);
+      const showHistory = !current && (history.length > 0 || !!get("[data-storage-error]").textContent);
       get("[data-history]").hidden = !showHistory;
       if (showHistory) renderHistory();
       get("[data-profile]").hidden = !current;
@@ -243,10 +273,10 @@ const Together = {
       list.replaceChildren();
       if (current) {
         const profile = profiles.get(current.id);
-        get("[data-name]").textContent = profile.incoming || profile.joined ? current.name :
-          current.name + " · " + this.distanceLabel(current.meters, current.close);
+        showName(get("[data-name]"), current.name, profile.incoming || profile.joined ? "" :
+          " · " + this.distanceLabel(current.meters, current.close));
         const chat = get("[data-chat]");
-        const text = profile.lines.join("\n");
+        const text = [profile.previous, ...profile.lines].filter(Boolean).join("\n");
         if (chat.textContent !== text) {
           chat.textContent = text;
           chat.scrollTop = chat.scrollHeight;
@@ -268,17 +298,21 @@ const Together = {
         row.className = "chip";
         row.style.cssText = "background:var(--mint);color:var(--ink);text-align:left;overflow-wrap:anywhere";
         const profile = profiles.get(friend.id);
-        row.textContent = friend.name + " · " + (profile.joined ? "대화 중" : this.distanceLabel(friend.meters, friend.close)) +
-          (profile.incoming ? " · 초대 도착" : profile.unread ? " · 새 메시지" : "");
-        row.onclick = () => {
-          field.value = "";
-          selected = friend.id;
-          profile.unread = false;
-          if (profile.joined) pauseLocation();
-          render();
-        };
+        row.style.display = "block";
+        showName(row, friend.name, " · " + (profile.joined ? "대화 중" : this.distanceLabel(friend.meters, friend.close)) +
+          (profile.incoming ? " · 초대 도착" : profile.unread ? " · 새 메시지" : ""));
+        row.onclick = () => selectFriend(friend.id);
         list.append(row);
       }
+    };
+    const selectFriend = id => {
+      const profile = profiles.get(id);
+      if (!profile) return;
+      field.value = "";
+      selected = id;
+      profile.unread = false;
+      if (profile.joined) pauseLocation();
+      render();
     };
     const clearLocation = () => {
       locationVersion++;
@@ -313,7 +347,10 @@ const Together = {
       friends = this.nearby(data.friends);
       for (const id of profiles.keys()) if (!friends.some(f => f.id === id)) profiles.delete(id);
       for (const f of friends) {
-        if (!profiles.has(f.id)) profiles.set(f.id, { lines: [], incoming: false, outgoing: false, joined: false });
+        if (!profiles.has(f.id)) profiles.set(f.id, {
+          lines: [], previous: history.find(item => item.id === (f.contact || f.id))?.text,
+          incoming: false, outgoing: false, joined: false
+        });
         const profile = profiles.get(f.id);
         profile.incoming = f.incoming;
         profile.outgoing = f.outgoing;
@@ -369,7 +406,7 @@ const Together = {
       busy = true;
       try {
         const data = await this.request(inChat ? { action: "chat", session: active } :
-          { action: "search", session: active, ...locationFix, name: savedName || "여행자" });
+          { action: "search", session: active, identity, ...locationFix, name: savedName || "여행자" });
         if (active === session && chatting === inChat && (inChat || locationFix)) update(data);
       } catch {
         if (active === session && inChat) status.textContent = "연결을 다시 확인하고 있어요.";
@@ -515,7 +552,7 @@ const Together = {
 function startNearbyServer() {
   const http = require("node:http");
   const fs = require("node:fs");
-  const { randomUUID } = require("node:crypto");
+  const { randomUUID, createHash } = require("node:crypto");
   const sessions = new Map();
   const people = new Map();
   const port = Number(process.env.PORT || process.env.BLIND_TRIP_PORT || 8013);
@@ -545,7 +582,10 @@ function startNearbyServer() {
         !Number.isFinite(time) || Math.abs(Date.now() - time) > 60000 ||
         typeof name !== "string" || !name.trim() || name.length > 16) return null;
     if (!me) {
-      me = { session, id: randomUUID(), name, events: [], links: new Map() };
+      const identity = typeof body.identity === "string" && /^[a-f0-9-]{36}$/.test(body.identity)
+        ? body.identity : randomUUID();
+      const contact = createHash("sha256").update(identity).digest("hex");
+      me = { session, id: randomUUID(), contact, name, events: [], links: new Map() };
       sessions.set(session, me);
       people.set(me.id, me);
     }
@@ -556,7 +596,7 @@ function startNearbyServer() {
   function results(me) {
     const friends = [];
     for (const other of people.values()) {
-      if (other === me) continue;
+      if (other === me || other.contact === me.contact) continue;
       const link = me.links.get(other.id);
       if (link !== "joined" && (me.chatting || other.chatting)) continue;
       const meters = link === "joined" ? null : Together.distance(me, other);
@@ -565,7 +605,7 @@ function startNearbyServer() {
         other.links.delete(me.id);
         continue;
       }
-      friends.push({ id: other.id, name: other.name, approved: true,
+      friends.push({ id: other.id, contact: other.contact, name: other.name, approved: true,
         meters,
         close: meters !== null && me.accuracy !== null && other.accuracy !== null &&
           meters <= me.accuracy + other.accuracy,
