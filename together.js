@@ -2,11 +2,16 @@
 const Together = {
   ready: false,
 
-  async send(trip) {
+  tripUrl(trip) {
     const { date, start, time, budget, pace } = trip.c;
     const data = { ids: trip.ids, c: { date, start, time, budget, pace } };
     const url = new URL(location.href);
     url.hash = "trip=" + encodeURIComponent(JSON.stringify(data));
+    return url;
+  },
+
+  async send(trip) {
+    const url = this.tripUrl(trip);
     if (navigator.share) {
       try {
         await navigator.share({ title: "BLIND TRIP", url: url.href });
@@ -24,9 +29,13 @@ const Together = {
   },
 
   read() {
-    if (!location.hash.startsWith("#trip=") || location.hash.length > 1200) return null;
+    return this.parseTrip(location.hash);
+  },
+
+  parseTrip(hash) {
+    if (!hash.startsWith("#trip=") || hash.length > 1200) return null;
     try {
-      const trip = JSON.parse(decodeURIComponent(location.hash.slice(6)));
+      const trip = JSON.parse(decodeURIComponent(hash.slice(6)));
       if (!Array.isArray(trip.ids) || trip.ids.length !== 3 ||
           new Set(trip.ids).size !== 3 || !trip.ids.every(Number.isSafeInteger)) return null;
       const { date, start, time, budget, pace } = trip.c;
@@ -80,17 +89,41 @@ const Together = {
   },
 
   open() {
-    if (document.querySelector("#nearby-title")) return;
+    const current = document.querySelector("#nearby-title");
+    if (current) {
+      const dialog = current.closest("dialog");
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
     const sheet = document.createElement("dialog");
     sheet.setAttribute("aria-labelledby", "nearby-title");
     sheet.style.cssText = "width:min(430px,94vw);max-height:90dvh;margin:auto auto 0;border:0;border-radius:24px 24px 0 0;padding:24px;background:var(--deep);color:white";
     sheet.innerHTML = `
       <section style="display:grid;gap:12px">
         <h1 class="small" id="nearby-title">주변 친구 찾기</h1>
-        <p>친구와 코드를 주고받고 둘 다 승인하면 1km 안의 친구가 보여요. 승인한 친구에게 내 위치가 전송돼요. 창을 닫으면 연결이 끝나요.</p>
-        <label>내 별명<input maxlength="16" placeholder="여행자" autocomplete="off"></label>
-        <div aria-live="polite" style="display:grid;gap:8px"></div>
-        <p role="status">한 명은 초대 코드를 만들고, 다른 한 명은 받은 코드를 붙여넣어 주세요.</p>
+        <div data-profile hidden>
+          <h2 data-name></h2>
+          <div data-chat role="log" style="max-height:25dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+          <a class="link center" data-ticket hidden>친구의 여행 티켓 보기</a>
+          <div data-invitation hidden>
+            <p>함께 여행하자는 초대가 왔어요.</p>
+            <div class="two">
+              <button class="main" type="button" data-yes>수락</button>
+              <button class="chip" type="button" data-no>거절</button>
+            </div>
+          </div>
+          <label>메시지<input data-message maxlength="100" placeholder="짧은 메시지 보내기" autocomplete="off"></label>
+          <div class="two">
+            <button class="chip" type="button" data-send>보내기</button>
+            <button class="main" type="button" data-invite>여행 초대</button>
+          </div>
+          <button class="link center" type="button" data-back>친구 목록으로</button>
+        </div>
+        <div data-list style="display:grid;gap:12px">
+        <div data-setup>
+        <p>친구와 코드를 주고받고 둘 다 승인하면 1km 안의 친구가 보여요. 승인한 친구에게 내 위치가 전송돼요.</p>
+        <label>내 별명<input data-nickname maxlength="16" placeholder="여행자" autocomplete="off"></label>
+        <p>한 명은 초대 코드를 만들고, 다른 한 명은 받은 코드를 붙여넣어 주세요.</p>
         <button class="chip" type="button" data-create>초대 코드 만들기</button>
         <div data-output hidden>
           <label>친구에게 보낼 코드<input readonly></label>
@@ -98,16 +131,22 @@ const Together = {
         </div>
         <label>받은 초대·응답 코드<input data-code autocomplete="off" placeholder="여기에 붙여넣기"></label>
         <button class="chip" type="button" data-accept>받은 코드 연결하기</button>
-        <button class="main" type="button" disabled>승인하고 친구 찾기</button>
+        </div>
+        <div aria-live="polite" style="display:grid;gap:8px"></div>
+        <p role="status"></p>
+        <button class="main" type="button" data-toggle disabled>승인하고 친구 찾기</button>
+        </div>
+        <button class="link center" type="button" data-hide hidden>여행 화면으로 · 위치 공유 유지</button>
         <button class="link center" type="button" data-close>닫고 위치 공유 종료</button>
       </section>`;
     const get = selector => sheet.querySelector(selector);
     const list = get("[aria-live]");
     const status = get("[role=status]");
-    const toggle = get(".main");
+    const toggle = get("[data-toggle]");
     const input = get("[data-code]");
     const output = get("[data-output] input");
     const peers = new Set();
+    let selected = null;
     let pending = null;
     let watch = null;
     let here = null;
@@ -115,8 +154,8 @@ const Together = {
     let busy = false;
     const tell = text => { status.textContent = text; };
     const send = (peer, data) => {
-      if (peer.channel?.readyState !== "open") return;
-      try { peer.channel.send(JSON.stringify(data)); } catch { peer.channel.close(); }
+      if (peer.channel?.readyState !== "open") return false;
+      try { peer.channel.send(JSON.stringify(data)); return true; } catch { peer.channel.close(); return false; }
     };
     const fresh = point => point && Date.now() - point.time < 45000;
     const broadcast = () => {
@@ -125,25 +164,129 @@ const Together = {
         if (peer.approved) send(peer, { point: { lat: here.lat, lng: here.lng, age: Date.now() - here.time } });
       }
     };
+    const visiblePeers = () => this.nearby([...peers]
+      .filter(peer => peer.channel?.readyState === "open" && fresh(here) && fresh(peer.point))
+      .map(peer => ({ peer, name: peer.name, approved: peer.approved, meters: this.distance(here, peer.point) })));
+    const showProfile = peer => {
+      if (selected !== peer) get("[data-message]").value = "";
+      selected = peer;
+      if (peer) peer.unread = false;
+      render();
+    };
+    const addLine = (peer, text) => {
+      peer.lines.push(text);
+      if (peer.lines.length > 50) peer.lines.shift();
+      if (selected !== peer || !sheet.open) peer.unread = true;
+      render();
+    };
     const render = () => {
       const connected = [...peers].filter(peer => peer.channel?.readyState === "open");
+      const friends = visiblePeers();
+      if (selected && !friends.some(friend => friend.peer === selected)) {
+        get("[data-message]").value = "";
+        selected = null;
+      }
+      get("[data-profile]").hidden = !selected;
+      get("[data-list]").style.display = selected ? "none" : "grid";
+      get("[data-setup]").hidden = this.approved;
+      get("[data-hide]").hidden = !this.approved;
+      if (selected) {
+        get("[data-name]").textContent = selected.name;
+        const chat = get("[data-chat]");
+        const text = selected.lines.join("\n");
+        if (chat.textContent !== text) {
+          chat.textContent = text;
+          chat.scrollTop = chat.scrollHeight;
+        }
+        get("[data-invitation]").hidden = !selected.incoming;
+        const ticket = get("[data-ticket]");
+        ticket.hidden = !selected.ticket;
+        ticket.textContent = sSafeTicketLabel();
+        if (selected.ticket) ticket.href = this.tripUrl(selected.ticket).href;
+        else ticket.removeAttribute("href");
+        const invite = get("[data-invite]");
+        invite.disabled = !!(selected.incoming || selected.outgoing || selected.joined);
+        invite.textContent = selected.joined ? "함께 여행" : selected.outgoing ? "응답 대기 중" : "여행 초대";
+      }
       toggle.disabled = !connected.length;
       toggle.textContent = this.approved ? "승인 취소하고 숨기기" : "승인하고 친구 찾기";
       list.replaceChildren();
       if (!this.approved) return;
-      const friends = this.nearby(connected.filter(peer => fresh(here) && fresh(peer.point))
-        .map(peer => ({ name: peer.name, approved: peer.approved, meters: this.distance(here, peer.point) })));
       if (!friends.length) {
         list.textContent = !connected.some(peer => peer.approved) ? "친구의 승인을 기다리고 있어요." :
           !fresh(here) || !connected.some(peer => fresh(peer.point)) ? "두 휴대폰의 위치를 확인하고 있어요." :
           "1km 안에 승인한 친구가 없어요.";
       }
       for (const friend of friends) {
-        const row = document.createElement("p");
+        const row = document.createElement("button");
+        row.type = "button";
         row.style.cssText = "background:var(--mint);color:var(--ink);padding:14px 18px;border-radius:16px;font-weight:700";
-        row.textContent = friend.name + " · 약 " + Math.max(10, Math.round(friend.meters / 10) * 10) + "m";
+        row.textContent = friend.name + " · 약 " + Math.max(10, Math.round(friend.meters / 10) * 10) + "m" +
+          (friend.peer.incoming ? " · 초대 도착" : friend.peer.unread ? " · 새 메시지" : "");
+        row.onclick = () => showProfile(friend.peer);
         list.append(row);
       }
+    };
+    const sSafeTicketLabel = () => typeof s !== "undefined" && s.started ? "친구의 티켓 링크 복사" : "친구의 여행 티켓 보기";
+    get("[data-back]").onclick = () => showProfile(null);
+    get("[data-ticket]").onclick = event => {
+      event.preventDefault();
+      if (!selected?.ticket || !visiblePeers().some(f => f.peer === selected)) return;
+      if (s.started) {
+        const peer = selected;
+        navigator.clipboard.writeText(this.tripUrl(peer.ticket).href)
+          .then(() => addLine(peer, "링크를 복사했어요."))
+          .catch(() => addLine(peer, "링크를 복사하지 못했어요."));
+        return;
+      }
+      const trip = selected.ticket;
+      if (!trip.ids.every(id => PLACES.some(place => place.id === id)) ||
+          !Object.hasOwn(HOURS, trip.c.time) || !Object.hasOwn(BUDGETS, trip.c.budget) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(trip.c.date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(trip.c.start) ||
+          !["느긋하게", "부지런하게"].includes(trip.c.pace)) {
+        addLine(selected, "친구의 티켓 정보를 확인할 수 없어요.");
+        return;
+      }
+      if (!window.confirm("지금 티켓을 친구의 티켓으로 바꿀까요?")) return;
+      s.ids = trip.ids;
+      Object.assign(s.c, trip.c);
+      s.at = -1;
+      go("ticket");
+      sheet.close();
+    };
+    get("[data-send]").onclick = () => {
+      const field = get("[data-message]");
+      const text = field.value.trim();
+      if (selected && text && visiblePeers().some(f => f.peer === selected) && send(selected, { message: text })) {
+        addLine(selected, "나 · " + text);
+        field.value = "";
+      }
+    };
+    get("[data-message]").onkeydown = event => {
+      if (event.key === "Enter" && !event.isComposing) get("[data-send]").click();
+    };
+    get("[data-invite]").onclick = () => {
+      if (!selected || selected.incoming || selected.outgoing || selected.joined ||
+          !visiblePeers().some(f => f.peer === selected)) return;
+      if (send(selected, { invitation: "invite" })) {
+        selected.outgoing = true;
+        addLine(selected, "여행 초대를 보냈어요.");
+      }
+    };
+    const respond = accepted => {
+      if (!selected?.incoming || !visiblePeers().some(f => f.peer === selected)) return;
+      if (!send(selected, { invitation: accepted ? "accept" : "decline" })) return;
+      selected.incoming = false;
+      selected.joined = accepted;
+      addLine(selected, accepted ? "초대를 수락했어요." : "초대를 거절했어요.");
+    };
+    get("[data-yes]").onclick = () => respond(true);
+    get("[data-no]").onclick = () => respond(false);
+    const resetProfile = peer => {
+      peer.lines = [];
+      peer.ticket = null;
+      peer.incoming = peer.outgoing = peer.joined = peer.unread = false;
+      if (selected === peer) selected = null;
     };
     const revoke = () => {
       this.approved = false;
@@ -152,6 +295,7 @@ const Together = {
       here = null;
       for (const peer of peers) {
         peer.point = null;
+        resetProfile(peer);
         send(peer, { approved: false });
       }
       render();
@@ -217,12 +361,13 @@ const Together = {
       };
       channel.onclose = () => disconnect(peer);
       channel.onmessage = event => {
-        if (typeof event.data !== "string" || event.data.length > 512) return;
+        if (typeof event.data !== "string" || event.data.length > 1500) return;
         let data;
         try { data = JSON.parse(event.data); } catch { return; }
         if (!data || typeof data !== "object") return;
         if (typeof data.approved === "boolean") {
           peer.approved = data.approved;
+          if (!peer.approved) resetProfile(peer);
           peer.name = typeof data.name === "string" ? data.name.slice(0, 16) : "여행자";
           peer.point = null;
           sync();
@@ -232,6 +377,29 @@ const Together = {
               Number.isFinite(age) && age >= 0 && age < 45000) {
             peer.point = { lat, lng, time: Date.now() - age };
             render();
+          }
+        } else if (visiblePeers().some(f => f.peer === peer)) {
+          if (typeof data.message === "string" && data.message.trim() && data.message.length <= 100) {
+            addLine(peer, peer.name + " · " + data.message);
+          } else if (data.invitation === "invite" && peer.outgoing) {
+            peer.outgoing = false;
+            peer.joined = true;
+            addLine(peer, "서로 초대했어요. 함께 여행해요!");
+          } else if (data.invitation === "invite" && !peer.incoming && !peer.joined) {
+            peer.incoming = true;
+            addLine(peer, peer.name + " 님이 여행에 초대했어요.");
+            if (!sheet.open) sheet.showModal();
+            showProfile(peer);
+          } else if (peer.joined && typeof data.ticket === "string") {
+            peer.ticket = this.parseTrip(data.ticket);
+            render();
+          } else if (peer.outgoing && ["accept", "decline"].includes(data.invitation)) {
+            peer.outgoing = false;
+            peer.joined = data.invitation === "accept";
+            if (peer.joined && typeof s !== "undefined" && s.ids.length === 3) {
+              send(peer, { ticket: this.tripUrl(s).hash });
+            }
+            addLine(peer, peer.name + (peer.joined ? " 님이 초대를 수락했어요." : " 님이 초대를 거절했어요."));
           }
         }
       };
@@ -253,7 +421,7 @@ const Together = {
             return;
           }
           const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
-          peer = { pc, approved: false };
+          peer = { pc, approved: false, lines: [] };
           peers.add(peer);
           pc.onconnectionstatechange = () => {
             if (["failed", "closed", "disconnected"].includes(pc.connectionState)) disconnect(peer);
@@ -300,7 +468,7 @@ const Together = {
         return;
       }
       this.approved = true;
-      const name = get("input").value.trim() || "여행자";
+      const name = get("[data-nickname]").value.trim() || "여행자";
       for (const peer of peers) send(peer, { approved: true, name });
       sync();
     };
@@ -320,8 +488,9 @@ const Together = {
       sheet.remove();
     };
     window.addEventListener("pagehide", stop);
-    get("[data-close]").onclick = () => sheet.close();
-    sheet.onclose = stop;
+    get("[data-hide]").onclick = () => sheet.close();
+    get("[data-close]").onclick = () => { stop(); sheet.close(); };
+    sheet.onclose = () => { if (!this.approved) stop(); };
     document.body.append(sheet);
     sheet.showModal();
   },
