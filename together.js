@@ -211,17 +211,30 @@ const Together = {
       localStorage.setItem(identityKey, identity);
     } catch {}
     let history = [];
+    let historyChanged = false;
+    const hasContact = id => /^[a-f0-9]{64}$/.test(id);
     try {
       const data = JSON.parse(localStorage.getItem(historyKey) || "[]");
       if (Array.isArray(data)) {
+        const valid = data.filter(item => item && typeof item.id === "string" &&
+          typeof item.name === "string" && typeof item.text === "string");
+        const byName = new Map();
+        for (const item of valid) {
+          const name = item.name.trim().normalize();
+          if (!byName.has(name)) byName.set(name, { legacy: item.id, contacts: new Set() });
+          if (hasContact(item.id)) byName.get(name).contacts.add(item.id);
+        }
         const rooms = new Map();
-        for (const item of data) {
-          if (!item || typeof item.id !== "string" || typeof item.name !== "string" || typeof item.text !== "string") continue;
-          const newest = rooms.get(item.id);
-          if (!newest) rooms.set(item.id, { ...item });
+        for (const item of valid) {
+          const group = byName.get(item.name.trim().normalize());
+          const id = hasContact(item.id) || group.contacts.size > 1 ? item.id :
+            group.contacts.values().next().value || group.legacy;
+          const newest = rooms.get(id);
+          if (!newest) rooms.set(id, { ...item, id });
           else if (!newest.text.includes(item.text)) newest.text = [item.text, newest.text].filter(Boolean).join("\n");
         }
         history = [...rooms.values()].slice(0, 20);
+        historyChanged = history.length !== data.length;
       }
     } catch {}
     const saveHistory = (next = history) => {
@@ -236,6 +249,7 @@ const Together = {
       }
     };
     const roomKey = friend => friend.contact || friend.id;
+    if (historyChanged) saveHistory();
     const resetRoomDraft = (id, text = "") => {
       for (const friend of friends.filter(person => roomKey(person) === id)) {
         const profile = profiles.get(friend.id);
@@ -288,9 +302,13 @@ const Together = {
         title.style.cssText = "cursor:pointer;padding:12px 36px 12px 0";
         const remove = document.createElement("button");
         remove.type = "button";
-        remove.textContent = "−";
         remove.setAttribute("aria-label", item.name + " 대화 삭제");
-        remove.style.cssText = "position:absolute;top:6px;right:0;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:transparent;color:white;font-size:20px";
+        remove.style.cssText = "position:absolute;top:2px;right:0;width:36px;height:40px;display:grid;place-items:center;padding:0;border:0;background:transparent";
+        const minus = document.createElement("span");
+        minus.setAttribute("aria-hidden", "true");
+        minus.textContent = "−";
+        minus.style.cssText = "display:grid;place-items:center;width:20px;height:20px;border:1px solid #000;border-radius:50%;background:#fff;color:#000;font-size:15px;font-weight:700;line-height:1";
+        remove.append(minus);
         remove.onclick = () => {
           if (!window.confirm(item.name + "님의 저장된 대화를 이 브라우저에서 삭제할까요?")) return;
           if (saveHistory(history.filter(room => room.id !== item.id))) {
@@ -315,7 +333,7 @@ const Together = {
           details.append(openChat);
         }
         // 예전 임시 ID 기록은 이름만으로 자동 병합하지 않는다.
-        const candidates = /^[a-f0-9]{64}$/.test(item.id) ? [] :
+        const candidates = hasContact(item.id) ? [] :
           history.filter(room => room !== item && room.name === item.name);
         if (candidates.length) {
           const target = document.createElement("select");
