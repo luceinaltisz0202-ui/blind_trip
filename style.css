@@ -54,3 +54,12 @@ article { padding: 12px 0; border-top: 2px dotted #5C7F68; } article > div { dis
 footer { display: grid; gap: 8px; } footer .chip { width: 100%; } .veil { z-index: 5; }
 .shot { width: 100%; max-height: 220px; object-fit: cover; border-radius: 16px; margin-top: 8px; }
 .slot.tall { height: 300px; }
+select { width: 100%; min-width: 0; height: 48px; padding: 0 12px; border: 0; border-radius: 24px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; }
+.hero .slot.wide-map { height: 330px; }
+/* 첫 화면 (팀원 2) */
+.home .slot.tall { height: 340px; } .status { display: grid; gap: 10px; } .gauge { height: 12px; border-radius: 6px; background: var(--deep); overflow: hidden; } .gauge i { display: block; height: 100%; border-radius: 6px; background: var(--coral); }
+.visits article { border-color: var(--line); } .visits article > div { justify-content: space-between; } .visits span { font-size: 14px; color: #C4D3DE; } .visits p { overflow-wrap: anywhere; }
+/* 예산안과 준비 (팀원 2) */
+.bill table { width: 100%; border-collapse: collapse; margin-top: 6px; } .bill th { text-align: left; font-weight: 500; } .bill td { text-align: right; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; } .bill th, .bill td { padding: 5px 0; } .bill tfoot tr:first-child > * { border-top: 2px dotted var(--line); padding-top: 9px; } .bill tfoot td { font-size: 18px; color: var(--peach); }
+.prep { display: grid; gap: 10px; } .prep > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; } .prep b { display: block; } .prep a { display: inline-block; padding: 4px 0; color: var(--peach); } .prep .chip { flex-shrink: 0; } .prep small { margin: 0; }
+.prep + .stick { position: static; } /* 확인 목록을 가리지 않게 */

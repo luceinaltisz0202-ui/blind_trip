@@ -3,7 +3,7 @@ const Share = {
   ready: true,
   W: 1080, H: 1350, INK: "#18242E", FOG: "#18344A", MINT: "#CFE6D2", CORAL: "#FF7A59", PEACH: "#FFB199",
 
-  // trip = { day, rate, places: [{ name, note, photo, surprise }] }
+  // trip = { day, rate, city, from, places: [{ name, note, photo, surprise }] }
   async save(trip) {
     const canvas = await this.paint(trip);
     const blob = await new Promise((ok) => canvas.toBlob(ok, "image/png"));
@@ -34,7 +34,7 @@ const Share = {
 
   async paint(trip) {
     const c = document.createElement("canvas"); c.width = this.W; c.height = this.H;
-    const x = c.getContext("2d"), all = "모르는채로세곳을열었어요BLINDTRIP0123456789개척률%의외의곳말없이지나온" + trip.day + trip.places.map((p) => p.name + p.note).join("");
+    const x = c.getContext("2d"), all = "모르는채로세곳을열었어요BLINDTRIP0123456789개척률%의외의곳말없이지나온" + trip.city.obj + trip.day + trip.places.map((p) => p.name + p.note).join("");
     if (document.fonts) await Promise.race([Promise.all([document.fonts.load("60px 'Do Hyeon'", all), document.fonts.load("500 32px 'IBM Plex Sans KR'", all)]).catch(() => {}), new Promise((ok) => setTimeout(ok, 2500))]);
     const photos = await Promise.all(trip.places.map((p) => (p.photo ? this.load(p.photo) : null)));
     x.fillStyle = this.FOG; x.fillRect(0, 0, this.W, this.H); x.textBaseline = "alphabetic";
@@ -43,7 +43,7 @@ const Share = {
     x.font = "44px 'Do Hyeon', sans-serif"; x.fillStyle = this.PEACH; x.fillText("BLIND", 72, 104);
     const w = x.measureText("BLIND ").width; x.fillStyle = "#fff"; x.fillText("TRIP", 72 + w, 104);
     x.textAlign = "right"; x.fillText(trip.day, this.W - 72, 104); x.textAlign = "left";
-    x.font = "100px 'Do Hyeon', sans-serif"; x.fillText("모르는 채로", 72, 216); x.fillText("세 곳을 열었어요", 72, 318);
+    x.font = "100px 'Do Hyeon', sans-serif"; x.fillText("모르는 채로", 72, 216); x.fillText(trip.city.obj + " 열었어요", 72, 318);
     await this.map(x, 350, 424, trip);
 
     // 장소 세 곳
@@ -72,7 +72,7 @@ const Share = {
   async map(x, top, height, trip) {
     const W = this.W, stops = trip.places.map((p) => PLACES.find((q) => q.name === p.name)).filter(Boolean);
     const rad = Math.PI / 180, gx = (lng) => (lng + 180) / 360, gy = (lat) => (1 - Math.asinh(Math.tan(lat * rad)) / Math.PI) / 2; // 지도 좌표(0~1)
-    const all = [START, ...stops], xs = all.map((p) => gx(p.lng)), ys = all.map((p) => gy(p.lat));
+    const home = trip.city.station, all = [home, ...stops], xs = all.map((p) => gx(p.lng)), ys = all.map((p) => gy(p.lat));
     const size = Math.min((W - 260) / Math.max(Math.max(...xs) - Math.min(...xs), 1e-5), (height - 120) / Math.max(Math.max(...ys) - Math.min(...ys), 1e-5), 256 * 2 ** 16); // 세계 전체의 픽셀 너비
     const ox = (Math.max(...xs) + Math.min(...xs)) / 2 * size - W / 2, oy = (Math.max(...ys) + Math.min(...ys)) / 2 * size - height / 2;
     const at = (lat, lng) => [gx(lng) * size - ox, gy(lat) * size - oy];
@@ -87,12 +87,13 @@ const Share = {
 
     const fog = make(), f = fog.getContext("2d"), r = Math.max(46, 175 / 40075017 * size / Math.cos(37.55 * rad));
     f.fillStyle = "rgba(24,52,74,.95)"; f.fillRect(0, 0, W, height); f.globalCompositeOperation = "destination-out";
-    [...World.points, ...all.map((p) => [p.lat, p.lng])].forEach(([lat, lng]) => {
+    // 출발지(집일 수 있음) 700m 안에서 걸은 길은 이미지에 넣지 않음
+    [...World.points.filter(([a, b]) => trip.from.name !== "현위치" || distance({ lat: a, lng: b }, trip.from) > 700), ...all.map((p) => [p.lat, p.lng])].forEach(([lat, lng]) => {
       const [a, b] = at(lat, lng); if (a < -r || b < -r || a > W + r || b > height + r) return;
       const d = f.createRadialGradient(a, b, r * .5, a, b, r); d.addColorStop(0, "#000"); d.addColorStop(1, "rgba(0,0,0,0)"); f.fillStyle = d; f.beginPath(); f.arc(a, b, r, 0, 7); f.fill();
     });
     x.drawImage(base, 0, top); x.drawImage(fog, 0, top);
-    const [sx, sy] = at(START.lat, START.lng); x.fillStyle = this.INK; x.strokeStyle = "#fff"; x.lineWidth = 5; x.beginPath(); x.arc(sx, sy + top, 14, 0, 7); x.fill(); x.stroke();
+    const [sx, sy] = at(home.lat, home.lng); x.fillStyle = this.INK; x.strokeStyle = "#fff"; x.lineWidth = 5; x.beginPath(); x.arc(sx, sy + top, 14, 0, 7); x.fill(); x.stroke();
     stops.forEach((p, i) => { const [a, b] = at(p.lat, p.lng); this.dot(x, a, b + top, i + 1, 30); });
     if (got) { x.font = "500 22px 'IBM Plex Sans KR', sans-serif"; const s = "© OpenStreetMap contributors", w = x.measureText(s).width; x.fillStyle = "rgba(255,255,255,.88)"; x.fillRect(W - w - 24, top + height - 36, w + 24, 36); x.fillStyle = this.INK; x.fillText(s, W - w - 12, top + height - 11); }
   },

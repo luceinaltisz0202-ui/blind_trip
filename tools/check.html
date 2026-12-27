@@ -15,9 +15,9 @@ body { margin: 0 auto; max-width: 1080px; padding: 24px; font: 16px/1.5 "IBM Ple
 <h1>장소 확인표</h1>
 <p>지도에서 위치를, 근거에서 영업시간을 확인한 뒤 <b>places.js</b>에서 <b>checked: true</b>로 바꾸세요.</p>
 <p id="sum"></p>
-<div class="box"><table><thead><tr><th>번호</th><th>장소</th><th>시간</th><th>쉬는 날</th><th>비용</th><th>확인할 것</th><th>확인</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="box"><table><thead><tr><th>번호</th><th>도시</th><th>장소</th><th>시간</th><th>쉬는 날</th><th>비용</th><th>확인할 것</th><th>확인</th></tr></thead><tbody id="rows"></tbody></table></div>
 <h2>추첨 시험</h2>
-<button id="run">조건을 바꿔 300번 뽑기</button>
+<button id="run">조건을 바꿔 1,000번 뽑기</button>
 <div id="result" aria-live="polite"></div>
 <script src="../places.js"></script>
 <script src="../draw.js"></script>
@@ -48,24 +48,25 @@ PLACES.forEach((p) => {
   if (p.avoid.some((t) => !AVOID.includes(t))) errors.push(p.name + ": 제외 태그 오류");
   if (p.name.split(" ").some((w) => w.length > 1 && p.hint.includes(w))) errors.push(p.name + ": 힌트에 이름이 있음");
   if (!(p.open < p.close) || !(p.minutes > 0) || !(p.cost >= 0)) errors.push(p.name + ": 숫자 오류");
-  const [note, src] = NOTES[p.id] || ["확인 필요"], map = "https://map.kakao.com/link/map/" + encodeURIComponent(p.name) + "," + p.lat + "," + p.lng;
-  document.getElementById("rows").insertAdjacentHTML("beforeend", `<tr><td>${p.id}</td><td><a href="${map}" target="_blank" rel="noopener">${p.name}</a></td><td>${p.close === 24 && !p.open ? "종일" : p.open + "~" + p.close + "시"}</td><td>${p.closed.map((d) => DAYS[d]).join(", ") || "없음"}</td><td>${p.cost.toLocaleString()}원</td><td>${note}${src ? ` <a href="${src}" target="_blank" rel="noopener">근거</a>` : ""}</td><td class="${p.checked ? "ok" : "bad"}">${p.checked ? "완료" : "아직"}</td></tr>`);
+  const [note, src] = NOTES[p.id] || ["위치, 비용, 영업시간, 쉬는 날 모두 확인"], map = "https://map.kakao.com/link/map/" + encodeURIComponent(p.name) + "," + p.lat + "," + p.lng;
+  document.getElementById("rows").insertAdjacentHTML("beforeend", `<tr><td>${p.id}</td><td>${REGIONS.find((r) => r.id === p.region).name}</td><td><a href="${map}" target="_blank" rel="noopener">${p.name}</a></td><td>${p.close === 24 && !p.open ? "종일" : p.open + "~" + p.close + "시"}</td><td>${p.closed.map((d) => DAYS[d]).join(", ") || "없음"}</td><td>${p.cost.toLocaleString()}원</td><td>${note}${src ? ` <a href="${src}" target="_blank" rel="noopener">근거</a>` : ""}</td><td class="${p.checked ? "ok" : "bad"}">${p.checked ? "완료" : "아직"}</td></tr>`);
 });
 document.getElementById("sum").innerHTML = `장소 ${PLACES.length}곳 중 ${PLACES.filter((p) => p.checked).length}곳 확인. ` + (errors.length ? `<span class="bad">${errors.join(" / ")}</span>` : `<span class="ok">형식 오류 없음</span>`);
 function test(n) {
   let ok = 0, none = 0; const wrong = [], seen = {}, some = (list) => list.filter(() => Math.random() < .35);
   for (let i = 0; i < n; i++) {
-    const c = { date: "2027-01-" + String(1 + i % 28).padStart(2, "0"), start: pickOne(["10:00", "11:00", "13:00", "15:00", "17:00"]), time: pickOne(Object.keys(HOURS)), budget: pickOne(Object.keys(BUDGETS)), avoid: some(AVOID), pace: pickOne(["느긋하게", "부지런하게"]), tastes: some(TAGS), meet: "혼자 할래요" };
+    const c = { date: "2027-01-" + String(1 + i % 28).padStart(2, "0"), from: pickOne(REGIONS).station, start: pickOne(["08:00", "09:00", "11:00", "13:00"]), time: pickOne(Object.keys(HOURS)), budget: pickOne(Object.keys(BUDGETS)), avoid: some(AVOID), pace: pickOne(["느긋하게", "부지런하게"]), tastes: some(TAGS), meet: "혼자 할래요" };
     const r = drawPlaces(c); if (!r) { none++; continue; }
-    let t = toMin(c.start), from = START, bad = r.length !== 3 || new Set(r).size !== 3 || r.reduce((s, p) => s + p.cost, 0) > BUDGETS[c.budget];
+    const city = regionOf(r), lim = limits(c, city), home = city.station;
+    let t = lim.clock, from = home, bad = r.length !== 3 || new Set(r).size !== 3 || r.some((p) => p.region !== city.id) || r.reduce((s, p) => s + p.cost, 0) > lim.money;
     r.forEach((p) => { t += moveTime(from, p); if (t < p.open * 60) bad = true; t += stay(p, c); if (t > p.close * 60 || !usable(p, c)) bad = true; from = p; seen[p.id] = (seen[p.id] || 0) + 1; });
-    if (t + moveTime(from, START) > toMin(c.start) + HOURS[c.time]) bad = true;
+    if (t + moveTime(from, home) > lim.end) bad = true;
     if (bad) wrong.push(r.map((p) => p.name).join(", ")); else ok++;
   }
   return { ok, none, wrong, never: PLACES.filter((p) => !seen[p.id]).map((p) => p.name) };
 }
 document.getElementById("run").onclick = () => {
-  const x = test(300);
+  const x = test(1000);
   document.getElementById("result").innerHTML = `<p class="${x.wrong.length ? "bad" : "ok"}">정상 ${x.ok}번, 조건을 어긴 티켓 ${x.wrong.length}번</p><p>맞는 곳이 없던 조건 ${x.none}번 (앱에서는 조건을 풀어보라고 안내해요)</p>` + (x.never.length ? `<p>한 번도 안 나온 곳: ${x.never.join(", ")}</p>` : "");
 };
 </script>
