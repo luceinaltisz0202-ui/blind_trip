@@ -8,7 +8,7 @@ const Share = {
     const canvas = await this.paint(trip);
     const blob = await new Promise((ok) => canvas.toBlob(ok, "image/png"));
     if (!blob) throw new Error("이미지를 만들지 못함");
-    const name = "blind-trip.png", file = new File([blob], name, { type: "image/png" });
+    const name = "moreugo.png", file = new File([blob], name, { type: "image/png" });
     const phone = matchMedia("(pointer: coarse)").matches;
     if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file] }); return "이미지를 내보냈어요"; }
@@ -34,14 +34,14 @@ const Share = {
 
   async paint(trip) {
     const c = document.createElement("canvas"); c.width = this.W; c.height = this.H;
-    const x = c.getContext("2d"), all = "모르는채로세곳을열었어요BLINDTRIP0123456789개척률%의외의곳말없이지나온" + trip.city.obj + trip.day + trip.places.map((p) => p.name + p.note).join("");
+    const x = c.getContext("2d"), all = "모르는채로세곳을열었어요모르GO0123456789개척률%의외의곳말없이지나온" + trip.city.obj + trip.day + trip.places.map((p) => p.name + p.note).join("");
     if (document.fonts) await Promise.race([Promise.all([document.fonts.load("700 60px 'Pretendard Variable'", all), document.fonts.load("500 32px 'Pretendard Variable'", all)]).catch(() => {}), new Promise((ok) => setTimeout(ok, 2500))]);
     const photos = await Promise.all(trip.places.map((p) => (p.photo ? this.load(p.photo) : null)));
     x.fillStyle = this.FOG; x.fillRect(0, 0, this.W, this.H); x.textBaseline = "alphabetic";
 
     // 제목
-    x.font = "700 40px 'Pretendard Variable', Pretendard, sans-serif"; x.fillStyle = this.PEACH; x.fillText("BLIND", 72, 104);
-    const w = x.measureText("BLIND ").width; x.fillStyle = "#fff"; x.fillText("TRIP", 72 + w, 104);
+    x.font = "700 40px 'Pretendard Variable', Pretendard, sans-serif"; x.fillStyle = "#fff"; x.fillText("모르", 72, 104);
+    const w = x.measureText("모르").width; x.fillStyle = this.PEACH; x.fillText("GO", 72 + w, 104); x.fillStyle = "#fff";
     x.textAlign = "right"; x.fillText(trip.day, this.W - 72, 104); x.textAlign = "left";
     x.font = "700 92px 'Pretendard Variable', Pretendard, sans-serif"; x.fillText("모르는 채로", 72, 216); x.fillText(trip.city.obj + " 열었어요", 72, 318);
     await this.map(x, 350, 424, trip);
