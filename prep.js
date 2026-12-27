@@ -26,7 +26,7 @@ const Prep = {
   },
   bill(c, route) {
     const { rows, total, left, night } = this.sum(c, route), real = c.real || {}, box = "display:inline-block;width:112px;height:44px;padding:0 10px;text-align:right;font-weight:500";
-    return `<section class="bill"><h2>예산안, 한 사람. 금액을 눌러 고칠 수 있어요</h2><table><tbody>${rows.map(([id, name, v]) => `<tr><th scope="row">${name}<small id="mark-${id}" style="display:block">${id ? (real[id] !== undefined ? "직접 적은 금액" : "어림값") : "비밀이라 고칠 수 없어요"}</small></th><td>${id ? `<input data-cost="${id}" type="text" inputmode="numeric" autocomplete="off" maxlength="11" aria-label="${name} 금액" value="${v.toLocaleString()}" style="${box}">원` : v ? won(v) : "무료"}</td></tr>`).join("")}</tbody>
+    return `<section class="bill"><h2>예산안을 수정할 수 있어요</h2><table><tbody>${rows.map(([id, name, v]) => `<tr><th scope="row">${name}<small id="mark-${id}" style="display:block">${id ? (real[id] !== undefined ? "직접 적은 금액" : "어림값") : "비밀이라 고칠 수 없어요"}</small></th><td>${id ? `<input data-cost="${id}" type="text" inputmode="numeric" autocomplete="off" maxlength="11" aria-label="${name} 금액" value="${v.toLocaleString()}" style="${box}">원` : v ? won(v) : "무료"}</td></tr>`).join("")}</tbody>
       <tfoot><tr><th scope="row">합계</th><td id="bill-total">${won(total)}</td></tr><tr><th scope="row" id="bill-name">${this.leftName(left)}</th><td id="bill-left">${won(Math.abs(left))}</td></tr></tfoot></table>
       <small>${distance(c.from, START) < 60000 && regionOf(route).id !== "seoul" ? "KTX 일반실 요금(할인 전)과 " : ""}한 끼 ${won(MEAL)}을 기준으로 계산했어요.${night ? " 숙소비는 혼자 묵을 때의 어림값이에요." : ""} 칸을 비우면 어림값으로 돌아가요.</small></section>`;
   },
